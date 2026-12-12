@@ -15,6 +15,17 @@ struct SelectionTests {
         #expect(try body(multipart("alternative", ["\nfirst", "Content-Type: text/html\n\nhtml", "\nlast"])) == "last")
         #expect(try body(multipart("alternative", ["Content-Type: text/html\n\nfirst", "Content-Type: text/html\n\nlast"])) == "last")
     }
+    @Test("Flowed formatting follows the selected MIME part and leaves text intact")
+    func flowedPart() throws {
+        for (parameters, expected) in [("", nil), ("; format=Flowed", false), ("; format=flowed; DelSp=YES", true)] {
+            let first = "Content-Type: text/plain\(parameters)\n\none \ntwo"
+            let data = Data(multipart("alternative", [first, "Content-Type: text/html\n\nhtml"]).utf8)
+            let message = try Content(emlx: Data("\(data.count)\n".utf8) + data)
+            #expect(message.flowedDeleteSpace == expected)
+            #expect(message.body == "one \ntwo")
+        }
+    }
+
     @Test("Related parts use the start part or the first part")
     func relatedStartAndDefaultRoot() throws {
         let parts = ["Content-Type: text/html\nContent-ID: <first>\n\nfirst", "Content-ID: <second>\n\nsecond"]

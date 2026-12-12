@@ -1,9 +1,10 @@
 extension Content {
     /// Selects the body text and its media type.
-    static func select(_ part: Part) -> (body: String, mediaType: String)? {
+    static func select(_ part: Part) -> (body: String, mediaType: String, flowedDeleteSpace: Bool?)? {
         guard !part.isAttachment, part.failure == nil else { return nil }
         if let text = part.text, ["text/plain", "text/html"].contains(part.mediaType) {
-            return (text, part.mediaType)
+            let flowed = part.mediaType == "text/plain" && part.parameters["format"]?.lowercased() == "flowed"
+            return (text, part.mediaType, flowed ? part.parameters["delsp"]?.lowercased() == "yes" : nil)
         }
         if part.mediaType == "multipart/related" {
             let root: Part?

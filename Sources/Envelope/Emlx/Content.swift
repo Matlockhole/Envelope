@@ -37,6 +37,9 @@ public struct Content: Sendable, Hashable {
     ///
     /// The value is `text/plain`, or `text/html` for a message without a plain-text body.
     public let mediaType: String
+    /// RFC 3676 DelSp for a format=flowed text body, or nil for fixed text and HTML.
+    /// This describes the selected MIME part. The body itself retains its original line breaks.
+    public let flowedDeleteSpace: Bool?
     /// The parts that supply a filename, including inline parts such as images,
     /// and the parts whose content Mail stores outside the `.emlx` file, in source order.
     ///
@@ -81,6 +84,7 @@ public struct Content: Sendable, Hashable {
         }
         headers = message.headers.map { Header(name: $0.name, value: $0.value) }
         body = selected?.body ?? ""
+        flowedDeleteSpace = selected?.flowedDeleteSpace
         mediaType = selected?.mediaType ?? "text/plain"
         messageID = message.header("message-id").map(Self.unbracketed)
         try checkCancellation()
