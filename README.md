@@ -210,6 +210,14 @@ Filter by `isFlagged`, `flagIndex` (0 through 6), `isReplied`, `isForwarded` or 
 Older schemas can lack these fields. A filter that requires a missing column or table
 throws `MailError.unsupportedSchema`. An unknown value matches neither true nor false.
 
+### Attachment data
+
+Pass the `partID` of a listed attachment and its message identifier to
+`try await store.readAttachment(identifier, partID: partID)`.
+It returns the part metadata and decoded data, up to 8 MiB by default.
+For detached parts, the reader accepts only the matching filename in the message's
+local attachment directory. It does not follow symbolic links or fetch missing data.
+
 ### Limits and cancellation
 
 The database opens read-only and requires WAL journal mode.

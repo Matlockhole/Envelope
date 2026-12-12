@@ -313,6 +313,40 @@ public actor Store {
         }
     }
 
+    /// Reads one MIME part listed by Content without opening external links or downloading files.
+    /// The caller supplies only an identifier, never a path or a filename.
+    public func readAttachment(
+        _ identifier: Message.Identifier,
+        partID: String,
+        maximumBytes: Int = 8 * 1024 * 1024
+    ) throws -> (attachment: Content.Attachment, data: Data) {
+        guard (1 ... maximumInputSize).contains(maximumBytes) else { throw AttachmentError.tooLarge }
+        let (record, version) = try withDatabase { database in
+            (try database.record(for: identifier), database.versionURL)
+        }
+        return try files.readLocated(record, version: version) { data, url in
+            let (payload, message) = try Content.parse(
+                data,
+                expectedMessageID: record.messageIDHeader ?? record.messageID,
+                checkCancellation: Task.checkCancellation
+            )
+            guard let (attachment, part) = Content.attachmentParts(message).first(where: { $0.attachment.partID == partID })
+            else { throw AttachmentError.notFound }
+            if attachment.isStoredSeparately {
+                return (attachment, try attachment.readFile(beside: url, id: identifier, maximumBytes: maximumBytes))
+            }
+            let budget = Budget(Limits(), Task.checkCancellation)
+            do {
+                let (encoding, _) = try budget.parameters(part.header("content-transfer-encoding") ?? "7bit")
+                let decoded = try budget.transfer(Array(payload[part.bodyRange])[...], encoding: encoding)
+                guard decoded.count <= maximumBytes else { throw AttachmentError.tooLarge }
+                return (attachment, Data(decoded))
+            } catch is Failure {
+                throw AttachmentError.unreadable
+            }
+        }
+    }
+
     /// Opens a connection for one operation and closes it before returning.
     ///
     /// The connection's statements stop at the snapshot time limit.

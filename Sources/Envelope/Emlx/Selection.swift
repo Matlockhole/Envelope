@@ -28,16 +28,26 @@ extension Content {
     }
 
     /// Returns the attachments of a part and the parts that it contains.
-    static func attachments(_ part: Part) -> [Attachment] {
-        var attachments: [Attachment] = []
-        if part.filename != nil || part.isStoredSeparately {
-            attachments.append(
-                Attachment(mediaType: part.mediaType, filename: part.filename, isStoredSeparately: part.isStoredSeparately)
-            )
+    static func attachmentParts(_ root: Part) -> [(attachment: Attachment, part: Part)] {
+        var result: [(Attachment, Part)] = []
+        func visit(_ part: Part, path: String) {
+            if part.isAttachment || part.filename != nil || part.isStoredSeparately || part.mediaType == "text/calendar" {
+                let attachment = Attachment(
+                    partID: path.isEmpty ? "1" : path,
+                    mediaType: part.mediaType,
+                    filename: part.filename,
+                    isStoredSeparately: part.isStoredSeparately
+                )
+                result.append((attachment, part))
+            }
+            // An attached message is one attachment, not a container of exposed files.
+            guard !part.isAttachment else { return }
+            for (index, child) in part.children.enumerated() {
+                visit(child, path: path.isEmpty ? "\(index + 1)" : "\(path).\(index + 1)")
+            }
         }
-        // An attached message is one attachment, not a container of exposed files.
-        if !part.isAttachment { attachments += part.children.flatMap(Self.attachments) }
-        return attachments
+        visit(root, path: "")
+        return result
     }
 
     /// Returns the failure that best explains a missing body.

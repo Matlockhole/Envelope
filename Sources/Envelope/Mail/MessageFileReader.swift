@@ -37,6 +37,16 @@ final class MessageFileReader: Sendable {
         cancellation: Cancellation = Cancellation(),
         parse: (Data) throws -> T
     ) throws -> T {
+        try readLocated(message, version: version, cancellation: cancellation) { data, _ in try parse(data) }
+    }
+
+    /// Keep the file URL internal. A separate attachment belongs to the same shard as its message.
+    func readLocated<T>(
+        _ message: Message,
+        version: URL,
+        cancellation: Cancellation = Cancellation(),
+        parse: (Data, URL) throws -> T
+    ) throws -> T {
         try cancellation.check()
         // A row identifier names a different message in another store.
         guard version.resolvingSymlinksInPath().lastPathComponent == message.id.store else {
@@ -157,7 +167,7 @@ final class MessageFileReader: Sendable {
         in mailbox: URL,
         version: URL,
         cancellation: Cancellation,
-        parse: (Data) throws -> T
+        parse: (Data, URL) throws -> T
     ) throws -> T {
         try cancellation.check()
         guard url.isContained(in: mailbox), url.isContained(in: version) else {
@@ -172,7 +182,7 @@ final class MessageFileReader: Sendable {
         }
 
         try cancellation.check()
-        let result = try parse(Data(contentsOf: url))
+        let result = try parse(Data(contentsOf: url), url)
         try cancellation.check()
         return result
     }

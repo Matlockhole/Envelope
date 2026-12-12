@@ -13,8 +13,10 @@ public struct Content: Sendable, Hashable {
         public let value: String
     }
 
-    /// A part of the message that has a filename or that Mail stores in a separate file.
+    /// An attachment, calendar invitation or file stored separately by Mail.
     public struct Attachment: Sendable, Hashable {
+        /// The one-based MIME part path within this message, for example "2.1".
+        public let partID: String
         /// The lowercased media type, such as `image/png`.
         public let mediaType: String
         /// The filename from the Content-Disposition, or the name from the Content-Type, if the part has one.
@@ -66,6 +68,29 @@ public struct Content: Sendable, Hashable {
         expectedMessageID: String? = nil,
         checkCancellation: () throws -> Void = { try Task.checkCancellation() }
     ) throws {
+        let (_, message) = try Self.parse(data, expectedMessageID: expectedMessageID, checkCancellation: checkCancellation)
+        let selected = Self.select(message)
+        attachments = Self.attachmentParts(message).map(\.attachment)
+        if selected == nil {
+            if let failure = Self.failure(in: message) {
+                throw Self.error(for: failure)
+            }
+            guard !attachments.isEmpty else {
+                throw EmlxError.unsupportedMessage("the local body is missing or not text")
+            }
+        }
+        headers = message.headers.map { Header(name: $0.name, value: $0.value) }
+        body = selected?.body ?? ""
+        mediaType = selected?.mediaType ?? "text/plain"
+        messageID = message.header("message-id").map(Self.unbracketed)
+        try checkCancellation()
+    }
+
+    static func parse(
+        _ data: Data,
+        expectedMessageID: String?,
+        checkCancellation: () throws -> Void
+    ) throws -> (Data, Part) {
         try checkCancellation()
         guard data.count <= maximumInputSize else {
             throw EmlxError.unsupportedMessage("the complete .emlx input exceeds 32 MiB")
@@ -77,23 +102,14 @@ public struct Content: Sendable, Hashable {
         } catch let failure as Failure {
             throw Self.error(for: failure)
         }
-        guard let selected = Self.select(message) else {
-            if let failure = Self.failure(in: message) {
-                throw Self.error(for: failure)
-            }
-            throw EmlxError.unsupportedMessage("the local body is missing or not text")
-        }
-        headers = message.headers.map { Header(name: $0.name, value: $0.value) }
-        body = selected.body
-        mediaType = selected.mediaType
-        attachments = Self.attachments(message)
-        messageID = message.header("message-id").map(Self.unbracketed)
+        let messageID = message.header("message-id").map(Self.unbracketed)
         if let expectedMessageID, expectedMessageID.contains("@") {
             guard messageID == Self.unbracketed(expectedMessageID) else {
                 throw EmlxError.messageMismatch
             }
         }
         try checkCancellation()
+        return (payload, message)
     }
 
     /// Removes white space and angle brackets from the ends of a Message-ID.
