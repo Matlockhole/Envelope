@@ -11,7 +11,14 @@ extension Message {
         /// The largest limit that a request can set.
         public static let maximumLimit = 100
 
-        /// A substring of the sender address to match without regard to case.
+        /// A substring of a To or Cc address or display name.
+        public var recipient: String?
+        public var isFlagged: Bool?
+        public var flagIndex: Int?
+        public var isReplied: Bool?
+        public var isForwarded: Bool?
+        public var isJunk: Bool?
+        /// A substring of the sender address or display name to match without regard to case.
         public var sender: String?
         /// A substring of the subject to match without regard to case.
         public var subject: String?
@@ -111,15 +118,45 @@ extension Message {
         /// - Parameters:
         ///   - matchesLabels: Whether the mailbox filter also matches label membership.
         ///   - countOnly: Whether the statement counts the matches without pagination.
-        func statement(matchesLabels: Bool, countOnly: Bool = false) -> (
+        func statement(matchesLabels: Bool, countOnly: Bool = false, metadata: MetadataColumns = .init()) -> (
             sql: String, bindings: [Database.Binding]
         ) {
             var conditions: [String] = []
             var bindings: [Database.Binding] = []
 
             if let sender {
-                conditions.append(Self.contains("a.address", sender))
-                bindings.append(.text(sender))
+                let address = Self.contains("a.address", sender)
+                let name = Self.contains(metadata.name("a"), sender)
+                conditions.append("(\(address) OR \(name))")
+                bindings += [.text(sender), .text(sender)]
+            }
+            if let recipient {
+                if metadata.hasRecipients {
+                    let address = Self.contains("ra.address", recipient)
+                    let name = Self.contains(metadata.name("ra"), recipient)
+                    conditions.append(
+                        """
+                        EXISTS (SELECT 1 FROM recipients r JOIN addresses ra ON ra.ROWID = r.address
+                                WHERE r.message = m.ROWID AND r.type IN (0, 1) AND (\(address) OR \(name)))
+                        """
+                    )
+                    bindings += [.text(recipient), .text(recipient)]
+                } else {
+                    conditions.append("0")
+                }
+            }
+            for (expression, state) in [
+                (metadata.flagged, isFlagged), (metadata.replied, isReplied),
+                (metadata.forwarded, isForwarded), (metadata.junk, isJunk),
+            ] {
+                if let state {
+                    conditions.append("\(expression) = ?")
+                    bindings.append(.integer(state ? 1 : 0))
+                }
+            }
+            if let flagIndex {
+                conditions.append("\(metadata.color) = ?")
+                bindings.append(.integer(Int64(flagIndex)))
             }
             if let subject {
                 conditions.append(Self.contains("s.subject", subject))
@@ -179,7 +216,7 @@ extension Message {
                 conditions.isEmpty ? "" : "WHERE " + conditions.joined(separator: " AND ")
             let columns =
                 countOnly
-                ? "COUNT(*)" : "m.ROWID, m.mailbox, b.url, s.subject, a.address, m.date_received, m.read, m.message_id"
+                ? "COUNT(*)" : "m.ROWID, m.mailbox, b.url, s.subject, a.address, m.date_received, m.read, m.message_id, " + metadata.projection
             let pagination = countOnly ? "" : "ORDER BY m.date_received DESC, m.ROWID DESC LIMIT ?"
             // Both pages and counts exclude messages whose home mailbox is missing.
             var joins = ["JOIN mailboxes b ON b.ROWID = m.mailbox"]
@@ -188,6 +225,9 @@ extension Message {
             }
             if !countOnly || sender != nil {
                 joins.append("LEFT JOIN addresses a ON a.ROWID = m.sender")
+            }
+            if !countOnly && metadata.hasHeader {
+                joins.append("LEFT JOIN message_global_data g ON g.ROWID = m.global_message_id")
             }
             let sql = """
                 SELECT \(columns)

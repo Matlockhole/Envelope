@@ -15,7 +15,7 @@ extension Store {
     ///   or `CancellationError`.
     public func content(for identifier: Message.Identifier) throws -> Content {
         try readMessage(identifier) { file in
-            try Content(emlx: file.data, expectedMessageID: file.message.messageID)
+            try Content(emlx: file.data, expectedMessageID: file.message.messageIDHeader ?? file.message.messageID)
         }
     }
 }

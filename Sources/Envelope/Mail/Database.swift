@@ -253,10 +253,15 @@ final class Database {
         {
             throw MailError.storeChanged
         }
-        let (sql, bindings) = request.statement(matchesLabels: try hasLabels)
+        let metadata = try MetadataColumns(database: self)
+        try metadata.requireSupport(for: request)
+        let (sql, bindings) = request.statement(matchesLabels: try hasLabels, metadata: metadata)
         var records = try query(sql, bindings) { try Message($0, store: versionURL.lastPathComponent) }
         let hasMore = records.count > request.limit
         if hasMore { records.removeLast(records.count - request.limit) }
+        if metadata.hasRecipients, !records.isEmpty {
+            try metadata.fillRecipients(in: &records, database: self)
+        }
         return (records, hasMore)
     }
 

@@ -201,6 +201,15 @@ let (mailboxes, unread) = try await store.withSnapshot { snapshot in
 print(mailboxes.count, unread.indexedMessageCount.map(String.init) ?? "unavailable", unread.records.count)
 ```
 
+### Message metadata
+
+Use `Message.FetchRequest.recipient` to match To and Cc addresses and names.
+The sender filter also matches display names. Results include `to`, `cc`, `senderName`
+and `messageIDHeader` (an RFC Message-ID, never a numeric database key).
+Filter by `isFlagged`, `flagIndex` (0 through 6), `isReplied`, `isForwarded` or `isJunk`.
+Older schemas can lack these fields. A filter that requires a missing column or table
+throws `MailError.unsupportedSchema`. An unknown value matches neither true nor false.
+
 ### Limits and cancellation
 
 The database opens read-only and requires WAL journal mode.

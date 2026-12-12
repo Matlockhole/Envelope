@@ -57,6 +57,26 @@ public struct Message: Sendable, Hashable, Identifiable {
     public let subject: String?
     /// The sender address in the index, if any.
     public let sender: String?
+    /// The sender's display name, if available.
+    public let senderName: String?
+
+    public struct Recipient: Hashable, Sendable {
+        public let address: String
+        public let name: String?
+    }
+
+    /// Missing recipient metadata differs from a known empty list.
+    public internal(set) var to: [Recipient]?
+    public internal(set) var cc: [Recipient]?
+    public let isFlagged: Bool?
+    /// The Mail scripting flag index (0 through 6), only while the message is flagged.
+    public let flagIndex: Int?
+    public let isReplied: Bool?
+    public let isForwarded: Bool?
+    public let isJunk: Bool?
+    /// RFC Message-ID without enclosing angle brackets. Never a numeric database key.
+    public let messageIDHeader: String?
+
     /// The date that Mail received the message.
     public let date: Date
     /// A Boolean value that indicates whether the index marks the message as read.
@@ -71,7 +91,7 @@ public struct Message: Sendable, Hashable, Identifiable {
     /// Cursors keep this value, so that they compare with the column exactly.
     let receivedTimestamp: Double
 
-    /// Reads the current row of a statement from ``FetchRequest/statement(matchesLabels:countOnly:)``.
+    /// Reads the current row of a statement from ``FetchRequest/statement(matchesLabels:countOnly:metadata:)``.
     init(_ row: Database.Row, store: String) throws {
         guard let rowID = row.integer(0), let mailboxID = row.integer(1),
             let date = row.double(5), date.isFinite
@@ -87,5 +107,14 @@ public struct Message: Sendable, Hashable, Identifiable {
         receivedTimestamp = date
         isRead = row.integer(6) == 1
         messageID = row.text(7)
+        senderName = row.text(8)
+        isFlagged = row.integer(9).map { $0 != 0 }
+        flagIndex = row.integer(10).flatMap { (0 ... 6).contains($0) ? Int($0) : nil }
+        isReplied = row.integer(11).map { $0 != 0 }
+        isForwarded = row.integer(12).map { $0 != 0 }
+        isJunk = row.integer(13).map { $0 != 0 }
+        let header = [row.text(14), messageID].compactMap { $0 }.first { $0.contains("@") }
+        messageIDHeader = header?.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "<>"))
     }
 }
